@@ -1,0 +1,728 @@
+@import 'tailwindcss';
+@import '@fontsource/rajdhani/700.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+@font-face {
+  font-family: CityJP;
+  src: url(/ja.woff2) format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  --ice: #52f6ff;
+  --yellow: #fff000;
+  --dark: #030916;
+  --mono: 'IBM Plex Mono', CityJP, monospace;
+  color: #fff;
+  background: var(--dark);
+  font-family: Arial, CityJP, 'Yu Gothic', 'Noto Sans JP', sans-serif;
+  font-weight: 700;
+  user-select: none;
+}
+button {
+  cursor: pointer;
+  transition:
+    filter 0.17s,
+    background 0.2s,
+    transform 0.17s;
+}
+button:hover {
+  filter: brightness(1.25);
+}
+button:active {
+  transform: scale(0.98);
+}
+button:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 4px;
+}
+main,
+.screen,
+.city,
+.hud,
+.overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.screen {
+  background:
+    linear-gradient(0deg, rgba(2, 4, 13, 0.87), transparent 20%, transparent 83%, #01071242),
+    linear-gradient(90deg, #020711bf, #0208178a 28%, transparent 62%),
+    url(/night.jpg) center center/cover;
+}
+.screen:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(#03071718 0 1px, transparent 1px 4px);
+}
+header,
+footer {
+  display: flex;
+  position: absolute;
+  left: 3.6vw;
+  right: 3.6vw;
+  align-items: center;
+  justify-content: space-between;
+  font: 500 12px var(--mono);
+  letter-spacing: 2px;
+}
+header {
+  top: 4.6vh;
+}
+header div,
+footer div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.status {
+  color: var(--ice);
+  text-shadow: 0 0 9px #00ddee80;
+}
+.status i {
+  width: 7px;
+  height: 7px;
+  background: var(--ice);
+  box-shadow: 0 0 12px cyan;
+}
+.status span {
+  height: 10px;
+  width: 47px;
+  transform: skew(-31deg);
+  background: repeating-linear-gradient(90deg, #43e7fda6 0 3px, transparent 3px 6px);
+  mask-image: linear-gradient(90deg, black, transparent);
+}
+.tools button,
+.close,
+.pause {
+  width: 44px;
+  height: 44px;
+  border: 1px solid #46ebff8c;
+  background: #051724aa;
+  color: var(--ice);
+  display: grid;
+  place-items: center;
+}
+.tools button:hover,
+.close:hover,
+.pause:hover {
+  background: #0e5266;
+}
+.tools svg {
+  width: 21px;
+}
+.title {
+  position: absolute;
+  top: 49.5%;
+  transform: translateY(-50%);
+  left: 7.3vw;
+  width: min(49vw, 91vh, 870px);
+}
+h1 {
+  width: 100%;
+  filter: drop-shadow(0 6px 14px #030816c9);
+}
+h1 img {
+  width: 100%;
+  display: block;
+  margin-left: -2.6%;
+}
+h1 span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4%;
+  font:
+    700 min(2.25vw, 4.18vh, 40px)/1 'Rajdhani',
+    CityJP,
+    sans-serif;
+  letter-spacing: 0.38em;
+  color: var(--ice);
+  white-space: nowrap;
+  width: 87%;
+  margin-left: 1%;
+  text-shadow: 0 0 16px #00deff8a;
+}
+h1 span:before,
+h1 span:after {
+  content: '';
+  height: 2px;
+  flex: 1;
+  background: linear-gradient(90deg, transparent, #36eaff);
+}
+h1 span:after {
+  transform: scaleX(-1);
+  margin-left: -0.38em;
+}
+nav {
+  display: grid;
+  gap: clamp(12px, 1.8vh, 20px);
+  width: min(340px, 27vw);
+  margin-top: clamp(36px, 8vh, 96px);
+}
+nav button {
+  --cut: 15px;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  padding: 0 7%;
+  gap: 7%;
+  font-size: clamp(16px, 1.36vw, 23px);
+  letter-spacing: 0.105em;
+  font-weight: 900;
+  height: clamp(54px, 7.5vh, 76px);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%);
+}
+nav button:hover {
+  transform: translateX(6px);
+}
+nav svg {
+  flex-shrink: 0;
+  width: 1.3em;
+  height: 1.3em;
+}
+nav svg:nth-child(2) {
+  margin-left: auto;
+  width: 1.2em;
+}
+.primary {
+  background: var(--yellow);
+  color: #050916;
+}
+.primary svg:first-child {
+  width: 1.04em;
+}
+.primary:after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 8%;
+  height: 4px;
+  width: 25%;
+  background: #07101b;
+  clip-path: polygon(0 100%, 5% 0, 95% 0, 100% 100%);
+}
+.secondary {
+  background: var(--ice);
+  color: var(--ice);
+  font-size: clamp(15px, 1.21vw, 21px);
+  height: clamp(50px, 6.9vh, 68px);
+}
+.secondary:before {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  clip-path: inherit;
+  background: #061625;
+  z-index: -1;
+}
+.secondary:hover:before {
+  background: #123349;
+}
+footer {
+  bottom: 5%;
+  color: #acc1ce;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+}
+footer b {
+  width: 85px;
+  height: 19px;
+  background: repeating-linear-gradient(
+    90deg,
+    #9baebb 0 2px,
+    transparent 2px 4px,
+    #9baebb 4px 5px,
+    transparent 5px 7px,
+    #9baebb 7px 11px,
+    transparent 11px 13px,
+    #9baebb 13px 14px,
+    transparent 14px 17px
+  );
+  opacity: 0.7;
+}
+footer div:last-child {
+  color: #dcf9ff;
+  letter-spacing: 2.4px;
+}
+footer svg,
+footer em {
+  color: var(--ice);
+  width: 16px;
+}
+.dim:before,
+.overlay {
+  background: #030914cd;
+  backdrop-filter: blur(7px);
+}
+.panel,
+.overlay section {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+.panel > svg {
+  margin: 0 auto 16px;
+  color: var(--yellow);
+  width: 42px;
+  height: 42px;
+}
+.panel nav {
+  width: min(320px, 80vw);
+  margin-top: 30px;
+}
+.panel nav button {
+  justify-content: center;
+}
+h2 {
+  font-size: clamp(22px, 2vw, 36px);
+  letter-spacing: 0.12em;
+}
+.loader {
+  margin: 24px auto;
+  width: 220px;
+  height: 4px;
+  background: linear-gradient(90deg, transparent, var(--ice), transparent) -220px 0/220px 4px;
+  animation: slide 1.5s infinite linear;
+}
+@keyframes slide {
+  to {
+    background-position: 220px 0;
+  }
+}
+.overlay section {
+  text-align: left;
+  padding: 30px min(5vw, 40px);
+  width: min(460px, 92vw);
+  max-height: 92dvh;
+  overflow: auto;
+  border: 1px solid #299fac;
+  background: #05111ef5;
+  box-shadow: 0 0 70px #00eaff11;
+}
+.close {
+  position: absolute;
+  right: 20px;
+  top: 22px;
+  width: 36px;
+  height: 36px;
+}
+.overlay small,
+.hud small {
+  font: 500 13px var(--mono);
+  letter-spacing: 2px;
+  color: var(--ice);
+}
+.overlay h2 {
+  margin-bottom: 17px;
+}
+.row {
+  display: flex;
+  justify-content: space-between;
+  border-top: 1px solid #213040;
+  padding: 10px 0;
+  font-size: 14px;
+  align-items: center;
+}
+kbd {
+  color: var(--ice);
+  font-family: var(--mono);
+}
+.overlay p {
+  font-size: 13px;
+  line-height: 1.8;
+  margin-top: 12px;
+  color: #a3becf;
+  font-weight: 400;
+}
+.city {
+  cursor: crosshair;
+}
+.hud {
+  pointer-events: none;
+  box-shadow: inset 0 -60px 100px #03061682;
+  text-shadow: 0 2px 5px black;
+}
+.damage {
+  box-shadow: inset 0 0 14vh #ff153caa;
+}
+.radar,
+.mission,
+.vitals,
+.ammo,
+.notice,
+.tips,
+.aim,
+.prompt,
+.marker,
+.pause {
+  position: absolute;
+}
+.pause {
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 33px;
+  height: 33px;
+}
+.radar {
+  top: 3.5vh;
+  right: 3vw;
+  z-index: 1;
+  text-align: center;
+  pointer-events: none;
+  width: clamp(105px, 19vh, 190px);
+  font-size: 13px;
+  text-shadow: 1px 1px 3px black;
+}
+.radar canvas {
+  width: 100%;
+  border: 2px solid var(--ice);
+  border-radius: 50%;
+  background: #04121ee6;
+  box-shadow: 0 0 24px #02c6ed44;
+  margin-bottom: 7px;
+}
+.radar span {
+  background: #020815bc;
+  padding: 4px 7px;
+}
+.mission,
+.ammo,
+.vitals,
+.notice,
+.prompt {
+  padding: 12px 18px;
+  background: #020c1de0;
+  border-left: 3px solid;
+  line-height: 1.38;
+}
+.mission {
+  top: 3.5vh;
+  left: 3vw;
+  border-color: var(--yellow);
+  max-width: 39vw;
+}
+.mission small,
+.mission span {
+  color: var(--yellow);
+}
+.mission strong {
+  display: block;
+  margin: 6px 0;
+  font-size: clamp(13px, 1.22vw, 18px);
+}
+.mission span {
+  font: 700 15px var(--mono);
+}
+.vitals,
+.ammo {
+  bottom: 10vh;
+  font:
+    700 36px/1 'Rajdhani',
+    CityJP,
+    sans-serif;
+}
+.vitals {
+  left: 3vw;
+  color: #ff4765;
+}
+.vitals div {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.vitals small {
+  color: white;
+}
+meter {
+  display: block;
+  height: 10px;
+  width: 100%;
+  margin-top: 5px;
+  background: #340b22;
+  border: none;
+}
+meter::-webkit-meter-bar {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+meter::-webkit-meter-optimum-value {
+  background: #ff3056;
+}
+.ammo {
+  right: 3vw;
+  color: var(--ice);
+  text-align: right;
+  border: 0;
+  border-right: 3px solid;
+}
+.ammo > small:first-child {
+  display: block;
+  margin-bottom: 5px;
+}
+.ammo b {
+  font-size: 17px;
+}
+.aim,
+.notice,
+.prompt,
+.tips,
+.marker {
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+.aim {
+  top: 50%;
+  font: 32px/1 monospace;
+  text-shadow: 0 0 3px black;
+}
+.hit {
+  color: #ff1a49;
+  transform: translate(-50%, -50%) rotate(45deg) scale(1.6);
+}
+.notice {
+  top: 26%;
+  font-size: 16px;
+  max-width: 44vw;
+  color: var(--yellow);
+  border: 0;
+  border-block: 1px solid;
+}
+.prompt {
+  top: 70%;
+  color: var(--ice);
+  max-width: 70vw;
+}
+.tips {
+  top: 95%;
+  width: 94%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px 16px;
+  font-size: 12px;
+}
+.tips span {
+  white-space: nowrap;
+}
+.tips kbd {
+  border: 1px solid #78efff88;
+  padding: 2px 5px;
+  background: #000b18b8;
+  border-radius: 3px;
+}
+.marker {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  font: bold 14px var(--mono);
+  color: var(--yellow);
+  filter: drop-shadow(0 0 3px black);
+  white-space: nowrap;
+}
+.marker i {
+  display: block;
+  width: 21px;
+  height: 21px;
+  background: #fff00088;
+  transform: rotate(45deg);
+  border: 3px solid var(--yellow);
+  box-shadow: 0 0 14px #ffed00ab;
+}
+.car {
+  color: var(--ice);
+}
+.enemy {
+  color: #ff2347;
+}
+.enemy meter {
+  width: 48px;
+  height: 6px;
+}
+.proxy {
+  position: absolute;
+  top: 110%;
+  background: linear-gradient(#6a1937, #152234);
+  border: 2px solid;
+  clip-path: polygon(
+    35% 0,
+    65% 0,
+    69% 20%,
+    95% 26%,
+    100% 55%,
+    80% 58%,
+    77% 100%,
+    54% 100%,
+    49% 63%,
+    43% 100%,
+    20% 100%,
+    17% 60%,
+    0 55%,
+    4% 25%,
+    32% 21%
+  );
+}
+.car .proxy {
+  background: linear-gradient(#ffe100, #081022 40%, #ff1641 52%, #060b11 60%);
+  clip-path: polygon(0 50%, 18% 10%, 82% 10%, 100% 50%, 100% 95%, 0 95%);
+}
+.pistol {
+  position: absolute;
+  bottom: 0;
+  left: 61%;
+  width: 15vh;
+  height: 28vh;
+  background: linear-gradient(90deg, #1c2f47 60%, #ffdb34 60% 66%, #182634 66%);
+  transform: skewX(20deg);
+  border: 2px solid cyan;
+}
+.fired {
+  box-shadow: 0 -5vh 4vh orange;
+}
+@media (max-width: 900px) {
+  nav {
+    width: 290px;
+  }
+  .tips {
+    font-size: 10px;
+    gap: 5px 10px;
+    top: 93%;
+  }
+  .vitals,
+  .ammo {
+    bottom: 14%;
+    font-size: 26px;
+  }
+  .title {
+    width: 55vw;
+  }
+  .hud small {
+    font-size: 10px;
+  }
+  .mission,
+  .ammo,
+  .vitals {
+    padding: 9px;
+  }
+  .notice {
+    font-size: 13px;
+    top: 32%;
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  .screen {
+    background-position: 70% center;
+  }
+  .screen:before {
+    background: linear-gradient(transparent 35%, #030716df 78%);
+  }
+  .title {
+    top: auto;
+    bottom: 16%;
+    width: 86vw;
+    transform: none;
+  }
+  .title h1 span {
+    font-size: 4.1vw;
+    margin-left: 5%;
+  }
+  .title h1 img {
+    margin: 0;
+  }
+  .title nav {
+    margin: 5vh auto 0;
+    width: min(75vw, 350px);
+  }
+  header,
+  footer {
+    left: 5vw;
+    right: 5vw;
+    font-size: 10px;
+  }
+  .tools button {
+    width: 37px;
+    height: 37px;
+  }
+  .tools {
+    gap: 7px;
+  }
+  .status span,
+  footer b {
+    display: none;
+  }
+  footer div:last-child {
+    letter-spacing: 1px;
+    gap: 6px;
+  }
+  .mission {
+    max-width: 40vw;
+  }
+  .hud small {
+    letter-spacing: 0;
+  }
+  .radar {
+    font-size: 11px;
+  }
+  .notice {
+    max-width: 76vw;
+  }
+  .vitals,
+  .ammo {
+    bottom: 16%;
+  }
+  .tips {
+    top: 92%;
+  }
+}
+@media (max-height: 540px) {
+  .title {
+    width: 48vw;
+  }
+  .title nav,
+  .panel nav {
+    margin: 4vh 0 0;
+    gap: 8px;
+    width: 230px;
+  }
+  .title nav button,
+  .panel nav button {
+    height: 40px;
+    font-size: 14px;
+  }
+  header {
+    top: 3%;
+  }
+  .tools button {
+    height: 32px;
+    width: 32px;
+  }
+  footer {
+    bottom: 3%;
+  }
+  .mission strong {
+    margin: 0;
+  }
+  .radar {
+    width: 80px;
+  }
+  .notice {
+    top: 35%;
+  }
+  .tips {
+    display: none;
+  }
+  .vitals,
+  .ammo {
+    bottom: 4%;
+  }
+}
