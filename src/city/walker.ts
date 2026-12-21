@@ -87,6 +87,7 @@ export class Walker {
   yaw = 0
   x = 0
   z = 0
+  blocked?: (x: number, z: number) => boolean
 
   constructor(
     readonly plan: StreetPlan,
@@ -225,7 +226,7 @@ export class Walker {
     const amount = this.destination ? Math.min(1, stride / Math.max(length, 0.001)) : stride / Math.max(1, length)
     const [u, v] = this.room
       ? moveIndoor(this.room, this.x, this.z, dx * amount, dz * amount)
-      : this.plan.move(this.x, this.z, dx * amount, dz * amount)
+      : this.plan.move(this.x, this.z, dx * amount, dz * amount, this.blocked)
     const distance = Math.hypot(this.x - u, this.z - v)
     this.x = u
     this.z = v

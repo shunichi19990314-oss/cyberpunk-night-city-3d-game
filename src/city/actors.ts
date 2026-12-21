@@ -975,7 +975,7 @@ class ActorPool {
   private primary: InstancedBufferAttribute
   private accent: InstancedBufferAttribute
   private anim: InstancedBufferAttribute
-  private capacity: number
+  readonly capacity: number
   count = 0
 
   constructor(builder: ModelBuilder, capacity: number, material: ShaderMaterial) {
@@ -1066,27 +1066,33 @@ type Segment = {
   seed: number
 }
 
-type CarAgent = {
+type StreetActor = {
+  x: number
+  y: number
+  z: number
+  yaw: number
+  hp: number
+  speed: number
+}
+export type StreetCar = StreetActor & { kind: 0 | 1 | 2 }
+export type Pedestrian = StreetActor & { scale: number; umbrella: boolean; hitAt: number }
+
+type CarAgent = StreetCar & {
   seg: Segment
   s: number
-  speed: number
   baseSpeed: number
-  kind: 0 | 1 | 2
   body: number
   accent: number
   strobe: boolean
 }
 
-type PersonAgent = {
+type PersonAgent = Pedestrian & {
   seg: Segment
   s: number
   dir: 1 | -1
-  speed: number
-  umbrella: boolean
   variant: number
   coat: number
   accent: number
-  scale: number
   phase: number
   idle: boolean
   idleYaw: number
@@ -1144,6 +1150,9 @@ export class CityLife extends Group {
   private walkSegs: Segment[] = []
   private cars: CarAgent[] = []
   private people: PersonAgent[] = []
+  readonly streetCars: StreetCar[] = []
+  readonly pedestrians: Pedestrian[] = []
+  blocked?: (x: number, z: number, spawning: boolean, car?: StreetCar) => boolean
   private skyLanes: SkyLane[] = []
   private centerKey = ''
   private lastTime = 1
@@ -1170,6 +1179,7 @@ export class CityLife extends Group {
     umbrella: boolean
     phase: number
     stride: number
+    tilt?: number
   }[] = []
 
   constructor(
@@ -1452,6 +1462,7 @@ export class CityLife extends Group {
         const baseSpeed = (kind === 0 ? 11.5 : kind === 1 ? 8.8 : 9.8) * (0.85 + rng() * 0.35)
         this.cars.push({
           seg,
+          x: 0, y: seg.y, z: 0, yaw: seg.yaw, hp: 180,
           s: (k + 0.15 + rng() * 0.7) * spacing,
           speed: baseSpeed,
           baseSpeed,
@@ -1474,6 +1485,7 @@ export class CityLife extends Group {
         const dir: 1 | -1 = rng() < 0.5 ? 1 : -1
         this.people.push({
           seg,
+          x: 0, y: seg.y, z: 0, yaw: seg.yaw, hp: 68, hitAt: -Infinity,
           s: (k + 0.1 + rng() * 0.8) * spacing,
           dir,
           speed: idle ? 0 : 1.05 + rng() * 0.75,
@@ -1502,6 +1514,7 @@ export class CityLife extends Group {
     economical = false,
   ) {
     for (const pool of this.pools) pool.reset()
+    this.streetCars.length = this.pedestrians.length = 0
     this.fallbackCars.length = 0
     this.fallbackPeople.length = 0
 
@@ -1550,12 +1563,15 @@ export class CityLife extends Group {
     // 3. Street-level cars, pedestrians & drones (walking or close aerial zoom)
     const showStreet = walking || aerialRadius < 950
     if (showStreet) {
+      const previous = this.centerKey
       this.rebuildLocal(focusX, focusZ)
+      const spawning = previous !== this.centerKey
       const viewDist = walking ? 205 : 320
 
       // Sort/index cars by segment to avoid overlapping in the same lane.
       const bySeg = new Map<Segment, CarAgent[]>()
       for (const car of this.cars) {
+        if (!car.hp) continue
         const list = bySeg.get(car.seg)
         if (list) list.push(car)
         else bySeg.set(car.seg, [car])
@@ -1576,21 +1592,33 @@ export class CityLife extends Group {
             pz = playerZ - cz
           const ahead = px * seg.dx + pz * seg.dz
           const lateral = Math.abs(-px * seg.dz + pz * seg.dx)
-          const playerBlocked = walking && ahead > -1.5 && ahead < 8.5 && lateral < 1.65
+          const playerBlocked = walking && ahead > 0 && ahead < (this.blocked ? 5 : 8.5) && lateral < 1.45
           const carBlocked = gap < 10.5
           const targetSpeed = playerBlocked || gap < 6.8 ? 0 : carBlocked ? car.baseSpeed * 0.35 : car.baseSpeed
-          car.speed += (targetSpeed - car.speed) * Math.min(1, dt * 6 + 0.05)
-          if (dt > 0) car.s = (car.s + car.speed * dt) % seg.len
+          car.speed += (targetSpeed - car.speed) * (1 - Math.exp(-dt * 4))
+          const nextS = (car.s + car.speed * dt) % seg.len
+          const spawn = spawning || nextS < car.s
+          if (this.blocked?.(seg.x0 + seg.dx * nextS, seg.z0 + seg.dz * nextS, spawn, car)) {
+            if (spawn) {
+              car.hp = 0
+              continue
+            }
+            car.speed = 0
+          } else car.s = nextS
 
           const wx = seg.x0 + seg.dx * car.s,
             wz = seg.z0 + seg.dz * car.s
           const dist = Math.hypot(wx - focusX, wz - focusZ)
           if (dist > (economical ? 110 : viewDist)) continue
           // Skip if overlapping the player's camera on initial spawn
-          if (walking && Math.hypot(wx - playerX, wz - playerZ) < 2.9) continue
-          const braking = targetSpeed < car.baseSpeed * 0.6 ? 1 : 0
+          if (!this.blocked && walking && Math.hypot(wx - playerX, wz - playerZ) < 2.9) continue
+          const braking = !car.speed || targetSpeed < car.baseSpeed * 0.6 ? 1 : 0
           const extra = car.strobe ? 2 + braking : braking
           const pool = car.kind === 0 ? this.coupes : car.kind === 1 ? this.vans : this.cruisers
+          if (pool.count >= pool.capacity) continue
+          car.x = wx
+          car.z = wz
+          if (!collectFallback || dist < 110) this.streetCars.push(car)
           pool.push(wx, seg.y, wz, seg.yaw, car.body, car.accent, time * 4, 0, 1, extra)
           if (collectFallback && dist < 110) {
             this.fallbackCars.push({
@@ -1608,7 +1636,11 @@ export class CityLife extends Group {
 
       // Pedestrians
       for (const p of this.people) {
-        if (!p.idle && dt > 0) {
+        const age = time - p.hitAt
+        if (!p.hp && age >= 5) continue
+        const stagger = age < 0.32
+        const previousS = p.s
+        if (p.hp && !stagger && !p.idle && dt > 0) {
           p.s += p.dir * p.speed * dt
           if (p.s < 0.5) {
             p.s = 0.5
@@ -1618,20 +1650,31 @@ export class CityLife extends Group {
             p.dir = -1
           }
         }
+        if (p.hp && this.blocked?.(p.seg.x0 + p.seg.dx * p.s, p.seg.z0 + p.seg.dz * p.s, spawning)) {
+          if (spawning) {
+            p.hp = 0
+            continue
+          }
+          p.s = previousS
+          p.dir = p.dir === 1 ? -1 : 1
+        }
         const wx = p.seg.x0 + p.seg.dx * p.s,
           wz = p.seg.z0 + p.seg.dz * p.s
         const dist = Math.hypot(wx - focusX, wz - focusZ)
         if (dist > (economical ? 72 : walking ? 145 : 220)) continue
-        if (walking && Math.hypot(wx - playerX, wz - playerZ) < 1.25) continue
+        if (!this.blocked && walking && Math.hypot(wx - playerX, wz - playerZ) < 1.25) continue
         const yaw = p.idle ? p.idleYaw : p.dir > 0 ? p.seg.yaw : p.seg.yaw + Math.PI
-        const stride = p.idle ? 0 : Math.min(1, p.speed / 1.35)
+        const stride = p.idle || stagger || !p.hp ? 0 : Math.min(1, p.speed / 1.35)
         const phase = p.phase + (p.idle ? time * 1.4 : time * p.speed * 4.4)
-        if (dist < 34) {
-          const pool = (p.umbrella ? this.umbrellas : this.humans)[p.variant]
-          pool.push(wx, p.seg.y, wz, yaw, p.coat, p.accent, phase, stride, p.scale, 0)
-        } else {
-          this.farHumans.push(wx, p.seg.y, wz, yaw, p.coat, p.accent, phase, stride, p.scale, p.umbrella ? 1 : 0)
-        }
+        const tilt = p.hp ? 0.27 * Math.max(0, 1 - age / 0.32) : Math.min(1, age / 0.42) * Math.PI / 2
+        const pool = dist < 34 ? (p.umbrella && p.hp ? this.umbrellas : this.humans)[p.variant] : this.farHumans
+        if (pool.count >= pool.capacity) continue
+        p.x = wx
+        p.z = wz
+        p.yaw = yaw
+        if (p.hp && (!collectFallback || dist < 68)) this.pedestrians.push(p)
+        // Negative extra is the angle of a hit reaction, shared by both human LODs.
+        pool.push(wx, p.seg.y, wz, yaw, p.coat, p.accent, phase, stride, p.scale, -tilt)
         if (collectFallback && dist < 68) {
           this.fallbackPeople.push({
             x: wx,
@@ -1640,9 +1683,10 @@ export class CityLife extends Group {
             yaw,
             coat: p.coat,
             accent: p.accent,
-            umbrella: p.umbrella,
+            umbrella: p.umbrella && !!p.hp,
             phase,
             stride,
+            tilt,
           })
         }
       }
@@ -1670,6 +1714,7 @@ export class CityLife extends Group {
   // Populate only indoor NPCs and parked interior vehicles (e.g. garage coupe).
   updateIndoor(npcs: IndoorNpc[], cars: IndoorCar[], origin: Point, time: number, includeSky = false) {
     for (const pool of this.pools) pool.reset()
+    this.streetCars.length = this.pedestrians.length = 0
     this.fallbackCars.length = 0
     this.fallbackPeople.length = 0
     const [ox, oy, oz] = origin
@@ -1725,6 +1770,7 @@ export class CityLife extends Group {
   // Lightweight quad batch for the non-WebGL canvasWalk software rasterizer.
   buildFallbackBatch() {
     const batch = new Batch()
+    let tilt = 0
     const box = (
       cx: number,
       cy: number,
@@ -1741,7 +1787,10 @@ export class CityLife extends Group {
     ) => {
       const co = Math.cos(yaw),
         si = Math.sin(yaw)
-      const pt = (x: number, y: number, z: number): Point => [cx + x * co + z * si, cy + y, cz - x * si + z * co]
+      const pt = (x: number, y: number, z: number): Point => {
+        const depth = z * Math.cos(tilt) + y * Math.sin(tilt)
+        return [cx + x * co + depth * si, cy + y * Math.cos(tilt) + (0.17 - z) * Math.sin(tilt), cz - x * si + depth * co]
+      }
       const x0 = lx - w / 2,
         x1 = lx + w / 2,
         y0 = ly,
@@ -1770,6 +1819,7 @@ export class CityLife extends Group {
       box(c.x, c.y, c.z, c.yaw, 0, 0.58, 2.08, 1.6, 0.12, 0.08, 0xff1932, 1.6)
     }
     for (const p of this.fallbackPeople) {
+      tilt = p.tilt ?? 0
       const sit = p.stride === -1 ? -0.32 : 0
       box(p.x, p.y, p.z, p.yaw, 0, 0.0, 0, 0.34, 0.82 + sit, 0.22, 0x1e2a40, 0.9)
       box(p.x, p.y, p.z, p.yaw, 0, 0.8 + sit, 0, 0.48, 0.62, 0.28, p.coat, 1.0)

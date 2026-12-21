@@ -37,6 +37,42 @@ const tasks = [
   '脱出地点に到達する',
   '全ミッションクリア',
 ]
+
+function ShotEffects({ effects, simple }: Pick<Status, 'effects' | 'simple'>) {
+  if (!effects.length) return null
+  return (
+    <svg className="shot-effects" width="100%" height="100%" aria-hidden="true">
+      {effects.map(({ time, x, y, mx, my, hit, color, age, damage, kill, smoke, explosion, size }) => (
+        <g key={time} color={color}>
+          {age < 0.09 && (
+            <line x1={`${simple ? 61 : mx}%`} y1={`${simple ? 72 : my}%`} x2={`${x}%`} y2={`${y}%`}
+              stroke="#ffec99" strokeWidth="2" opacity={1 - age / 0.09} />
+          )}
+          {hit && <svg x={`${x}%`} y={`${y}%`} overflow="visible">
+            {smoke && <g opacity={0.72 * (1 - age / 1.4)} fill="#505665">
+              {[0, 1, 2].map(i => <circle key={i} cx={Math.sin(i * 4 + age) * size * 0.11}
+                cy={-age * size * (0.35 + i * 0.24)} r={size * (0.12 + age * 0.19)} />)}
+            </g>}
+            {explosion && age < 0.5 && <g opacity={1 - age * 2} className="blast">
+              <circle fill="#ff6426" r={size * (0.55 + age)} />
+              <circle fill="#fff4a6" r={size * (0.38 + age * 0.3)} />
+            </g>}
+            {age < 0.32 && <g opacity={1 - age / 0.32} stroke="currentColor" strokeWidth="2">
+              <circle fill="white" r={Math.min(7, size * 0.065)} />
+              {[0, 1, 2, 3, 4, 5, 6].map(i => <line key={i} transform={`rotate(${i * 51 + time * 70})`}
+                x1={age * (70 + i * 9)} x2={age * (70 + i * 9) + 6 + i % 3 * 3} />)}
+            </g>}
+            {damage > 0 && age < 0.75 && (
+              <text x={18 + age * 26} y={-15 - age * 85} opacity={Math.min(1, (0.75 - age) * 3)}
+                fill={kill ? '#ffea49' : 'white'} fontSize={kill ? 31 : 23}>{damage}</text>
+            )}
+          </svg>}
+        </g>
+      ))}
+    </svg>
+  )
+}
+
 function Hud({ h }: { h: Status }) {
   return (
     <div className={'hud ' + (h.damage ? 'damage' : '')}>
@@ -66,8 +102,9 @@ function Hud({ h }: { h: Status }) {
           </>
         )}
       </div>
-      {!h.driving && <div className={'aim ' + (h.hit ? 'hit' : '')}>+</div>}
       {h.simple && !h.driving && <div className={'pistol ' + (h.shot ? 'fired' : '')} />}
+      <ShotEffects effects={h.effects} simple={h.simple} />
+      {!h.driving && <div className={'aim ' + (h.kill ? 'hit kill' : h.hit ? 'hit' : '')}>+</div>}
       {h.markers.map((m, i) => (
         <div key={i} style={{ left: m.left + '%', top: m.top + '%' }} className={'marker ' + m.kind}>
           {m.edge ||

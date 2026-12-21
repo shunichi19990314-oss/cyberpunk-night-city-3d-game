@@ -4,6 +4,10 @@ import { createRenderer, type CityRenderer } from './city/renderer'
 import { buildInterior, type Door, type InteriorKind } from './city/interiors'
 import { districts } from './districts'
 import { guard, vehicle, weapon, release } from './models'
+import { SurfaceGrid } from './city/surfaces'
+import { projectShots, traceShot, type Shot } from './shooting'
+import { carsOverlap, touchesCar, vx7 } from './collision'
+import type { StreetCar } from './city/actors'
 
 const { sin, cos, hypot } = Math,
   { clamp } = MathUtils
@@ -31,6 +35,8 @@ export type Status = {
   notice: string
   damage: boolean
   hit: boolean
+  kill: boolean
+  effects: ReturnType<typeof projectShots>
   markers: Marker[]
   area: string
   prompt: string
@@ -60,7 +66,10 @@ export class Game {
   p: Walker
   scene = new Group()
   gun = weapon()
-  cars: ReturnType<typeof vehicle>[] = []
+  cars: (Group & { hp: number })[] = []
+  citySurfaces: SurfaceGrid[]
+  roomSurfaces: SurfaceGrid[] = []
+  shots: Shot[] = []
   car?: Group
   guards: (ReturnType<typeof guard> & { hp: number; attack: number; hit: number })[] = []
   goals: Pos[] = []
@@ -74,12 +83,17 @@ export class Game {
   jump = 0
   vy = 0
   speed = 0
+  private crashUntil = 0
+  private shake = 0
+  private impulse = { x: 0, z: 0 }
   hp = 100
   ammo = 18
   nextShot = 0
   reload = 0
   damage = 0
   hit = 0
+  kill = 0
+  trigger = false
   shooting = false
   keys = new Set<string>()
   notice = ''
@@ -96,6 +110,9 @@ export class Game {
     public sound: (hz: number, len: number) => void,
   ) {
     const p = (this.p = new Walker(r.streets, false))
+    this.citySurfaces = [new SurfaceGrid(r.walls, true), new SurfaceGrid(r.roads)]
+    p.blocked = (x, z) => this.footBlocked(x, z, true)
+    r.life.blocked = (x, z, spawn, car) => this.trafficBlocked(x, z, spawn, car)
     p.spawn(0, -1, districts[0].view)
     // Search along the central boulevard for an unobstructed approach, including room to drive.
     let best = 0,
@@ -122,7 +139,7 @@ export class Game {
     const at = (t: number, side = 0) => along(origin, heading, t * Math.min(1, best / 100), side)
     this.goals = [at(24), at(56), at(77), at(94)]
     const park = (a: Pos, yaw: number) => {
-      const car = vehicle()
+      const car = Object.assign(vehicle(), { hp: 180 })
       car.position.set(a.x, p.plan.deck(a.x, a.z), a.z)
       car.rotation.y = yaw
       this.cars.push(car)
@@ -194,8 +211,7 @@ export class Game {
       (e) => {
         if (!this.paused && e.button === 0) {
           this.lock()
-          this.shooting = true
-          this.fire()
+          this.shooting = this.trigger = true
         }
       },
       opts,
@@ -240,7 +256,7 @@ export class Game {
   stop() {
     this.paused = true
     this.keys.clear()
-    this.shooting = false
+    this.shooting = this.trigger = false
     this.p.stop()
     if (this.r.software) clearTimeout(this.frame)
     else cancelAnimationFrame(this.frame)
@@ -251,14 +267,70 @@ export class Game {
     this.until = this.clock + duration
   }
   nearby() {
-    return this.cars.find((c) => dist(this.p, c.position) < 4.8)
+    return this.cars.find((c) => c.visible && dist(this.p, c.position) < 4.8)
+  }
+  private solid(x: number, z: number, radius: number) {
+    if (this.citySurfaces[0].blocked(x, z, radius)) return true
+    for (const grid of this.r.details.surfaces.values()) if (grid.blocked(x, z, radius)) return true
+    return false
+  }
+  private footBlocked(x: number, z: number, impact = false) {
+    if (this.solid(x, z, 0.42)) return true
+    for (const c of this.cars)
+      if (c.visible && touchesCar(x, z, 0.42, c.position, c.rotation.y)) return true
+    for (const person of this.r.life.pedestrians)
+      if (person.hp && (person.x - x) ** 2 + (person.z - z) ** 2 < 0.74 ** 2) return true
+    for (const c of this.r.life.streetCars) {
+      if (!c.hp || !touchesCar(x, z, 0.42, c, c.yaw, c.kind)) continue
+      if (impact && c.speed > 1) this.crash(c.speed, c)
+      return true
+    }
+    return false
+  }
+  // Run on proposed actor poses too, so a stationary player can be struck.
+  private trafficBlocked(x: number, z: number, spawn: boolean, car?: StreetCar) {
+    const p = this.p
+    for (const c of this.cars) {
+      if (!c.visible || Math.abs(x - c.position.x) > 6 || Math.abs(z - c.position.z) > 6) continue
+      const contact = car ? carsOverlap(c.position, c.rotation.y, { x, z }, car.yaw, car.kind)
+        : touchesCar(x, z, 0.32, c.position, c.rotation.y)
+      if (contact) {
+        if (!spawn && car && c === this.car && car.speed > 1) this.crash(car.speed + Math.abs(this.speed))
+        return true
+      }
+    }
+    if (this.car) return false
+    if (!car) return (p.x - x) ** 2 + (p.z - z) ** 2 < 0.74 ** 2
+    if (!touchesCar(p.x, p.z, 0.42, { x, z }, car.yaw, car.kind)) return false
+    if (!spawn && car.speed > 1) this.crash(car.speed, car)
+    return true
+  }
+  private crash(speed: number, strikingCar?: StreetCar) {
+    if (this.car) this.speed = 0
+    if (this.clock < this.crashUntil) return
+    this.crashUntil = this.clock + (strikingCar ? 1.25 : 0.65)
+    this.shake = clamp(speed * 0.006, 0.035, 0.18)
+    this.sound(86, 0.26)
+    if (strikingCar) {
+      const force = clamp(speed, 6, 14) / Math.max(0.1, dist(this.p, strikingCar))
+      this.impulse.x = (this.p.x - strikingCar.x) * force
+      this.impulse.z = (this.p.z - strikingCar.z) * force
+      this.vy = 4.5
+    }
+    if (speed > 3 || strikingCar) {
+      this.hp = Math.max(0, this.hp - Math.ceil(speed * (strikingCar ? 1.6 : 0.85)))
+      this.damage = this.clock + 0.35
+    }
   }
   board() {
     const p = this.p
     if (p.room) return
     if (this.car) {
-      const q = [-2, 2, -1.4, 1.4].map((s) => along(p, p.yaw, 0, s)).find((a) => p.plan.clear(a.x, a.z))
-      if (q) Object.assign(p, q)
+      const q = [[0, -2], [0, 2], [-3.1, 0], [3.1, 0], [-1, -1.7], [-1, 1.7]]
+        .map(([d, s]) => along(p, p.yaw, d, s))
+        .find((a) => p.plan.clear(a.x, a.z) && !this.footBlocked(a.x, a.z))
+      if (!q) return this.say('降車スペースがありません')
+      Object.assign(p, q)
       this.car = undefined
       this.speed = 0
     } else {
@@ -273,8 +345,29 @@ export class Game {
       p.z = c.position.z
       p.yaw = c.rotation.y
       this.jump = this.vy = 0
+      this.impulse.x = this.impulse.z = 0
     }
     this.sound(320, 0.18)
+  }
+  private driveBlocked(a: Pos, yaw: number) {
+    // Sample the centerline and bumper corners, including the trailing end when reversing.
+    for (const d of [-1.3, 0, 1.3]) {
+      const b = along(a, yaw, d)
+      if (!this.p.plan.clear(b.x, b.z, vx7.w) || this.solid(b.x, b.z, vx7.w)) return true
+    }
+    for (const d of [-2.1, 2.1]) for (const s of [-0.85, 0.85]) {
+      const b = along(a, yaw, d, s)
+      if (!this.p.plan.clear(b.x, b.z, 0.35) || this.solid(b.x, b.z, 0.35)) return true
+    }
+    for (const c of this.cars)
+      if (c.visible && c !== this.car && carsOverlap(a, yaw, c.position, c.rotation.y)) return true
+    for (const c of this.r.life.streetCars)
+      if (c.hp && carsOverlap(a, yaw, c, c.yaw, c.kind)) return true
+    for (const person of this.r.life.pedestrians)
+      if (person.hp && touchesCar(person.x, person.z, 0.32, a, yaw)) return true
+    for (const { g } of this.guards)
+      if (g.visible && touchesCar(g.position.x, g.position.z, 0.4, a, yaw)) return true
+    return false
   }
   drive(dt: number) {
     if (!this.car) return
@@ -282,11 +375,19 @@ export class Game {
       down = (s: string) => Number(this.keys.has(s)),
       gas = down('w') - down('s')
     this.speed = clamp(this.speed + gas * dt * 16, -11, 34) * Math.exp(-dt * (gas ? 0.15 : 2.1))
-    p.yaw += (down('a') - down('d')) * dt * 1.72 * (this.speed < -0.3 ? -1 : 1)
-    const a = along(p, p.yaw, this.speed * dt),
-      b = along(a, p.yaw, Math.sign(this.speed) * 1.6)
-    if (p.plan.clear(a.x, a.z, 1.1) && p.plan.clear(b.x, b.z, 1)) Object.assign(p, a)
-    else this.speed = 0
+    const turn = (down('a') - down('d')) * dt * 1.72 * (this.speed < -0.3 ? -1 : 1)
+    const travel = this.speed * dt
+    const steps = Math.ceil((Math.abs(travel) + Math.abs(turn) * 2.6) / 0.3)
+    for (let i = 0; i < steps; i++) {
+      const yaw = p.yaw + turn / steps
+      const a = along(p, yaw, travel / steps)
+      if (this.driveBlocked(a, yaw)) {
+        this.crash(Math.abs(this.speed))
+        break
+      }
+      p.yaw = yaw
+      Object.assign(p, a)
+    }
     this.car.position.set(p.x, p.plan.deck(p.x, p.z), p.z)
     this.car.rotation.y = p.yaw
   }
@@ -298,6 +399,9 @@ export class Game {
       const next = buildInterior(door, kind)
       this.door = door
       this.r.setInterior(next)
+      this.roomSurfaces = [new SurfaceGrid(next.walls), new SurfaceGrid(next.floorGeom)]
+      this.shots.length = 0
+      this.impulse.x = this.impulse.z = 0
       room?.dispose()
       p.enterRoom(
         next,
@@ -317,6 +421,7 @@ export class Game {
       }
       if (use) {
         this.r.setInterior(null)
+        this.roomSurfaces.length = this.shots.length = 0
         p.exitRoom()
         room.dispose()
       }
@@ -351,35 +456,37 @@ export class Game {
     this.ammo--
     this.nextShot = this.clock + 0.165
     this.sound(122, 0.11)
-    if (this.p.room || this.mission !== 2) return
-    const ray = this.cam.getWorldDirection(new Vector3()),
-      origin = this.cam.position
-    const living = this.guards
-      .filter((e) => e.g.visible && e.hp > 0)
-      .sort((a, b) => dist(a.g.position, origin) - dist(b.g.position, origin))
-    for (const e of living) {
-      const pos = e.g.position,
-        v = pos.clone().sub(origin)
-      v.y += 1.2
-      const t = ray.dot(v),
-        a = ray.clone().multiplyScalar(t).sub(v)
-      const tolerance = Math.min(0.5, t * 0.025)
-      if (
-        t <= 0 ||
-        hypot(a.x, a.z) > 0.55 + tolerance ||
-        a.y < -1.2 - tolerance ||
-        a.y > 0.82 + tolerance ||
-        !this.clearLine(pos, origin)
-      )
-        continue
-      e.hp = Math.max(0, e.hp - (a.y > 0.41 ? 60 : 34))
-      e.hit = this.hit = this.clock + 0.13
-      if (!e.hp) {
-        e.g.visible = false
+    const { point, hit, target } = traceShot(this)
+    const shot: Shot = { point, hit, time: this.clock, color: '#80ecff', damage: 0,
+      kill: false, smoke: false, explosion: false }
+    this.shots.push(shot)
+    if (!hit) return
+    this.hit = this.clock + 0.13
+    if (!target) return
+    shot.damage = target.kind === 'car' ? 30 : target.kind === 'guard' && target.head ? 60 : 34
+    target.actor.hp = Math.max(0, target.actor.hp - shot.damage)
+    shot.kill = !target.actor.hp
+    if (shot.kill) this.kill = this.hit = this.clock + 0.26
+    if (target.kind === 'guard') {
+      shot.color = '#ff4561'
+      target.actor.hit = this.hit
+      if (shot.kill) {
+        target.actor.g.visible = false
         this.say('敵を撃破  +100 XP', 1.4)
         this.sound(720, 0.22)
       }
-      break
+    } else if (target.kind === 'person') {
+      shot.color = '#ff81bc'
+      target.actor.hitAt = this.clock
+    } else {
+      shot.color = '#ffbb43'
+      shot.smoke = target.actor.hp <= 90
+      if (shot.kill) {
+        shot.explosion = true
+        if ('visible' in target.actor) target.actor.visible = false
+        this.sound(55, 0.65)
+        this.sound(148, 0.3)
+      }
     }
   }
   advance() {
@@ -413,7 +520,8 @@ export class Game {
           dx = (p.x - pos.x) * stride,
           dz = (p.z - pos.z) * stride
         const [x, z] = p.plan.move(pos.x, pos.z, dx, dz)
-        pos.set(x, p.plan.deck(x, z), z)
+        if (!this.cars.some((c) => c.visible && touchesCar(x, z, 0.4, c.position, c.rotation.y)))
+          pos.set(x, p.plan.deck(x, z), z)
         e.legs.forEach((l, j) => (l.rotation.x = Math.sin(this.clock * 10 + j * Math.PI) * 0.5))
       }
       if (d < 10 && visible && this.clock > e.attack) {
@@ -485,7 +593,7 @@ export class Game {
         c.fill()
       }
       for (const car of this.cars)
-        if (car !== this.car && dist(car.position, p) < 78) dot(car.position, '#23ecff', 2.6)
+        if (car.visible && car !== this.car && dist(car.position, p) < 78) dot(car.position, '#23ecff', 2.6)
       if (target) dot(target, '#ffef00', 4)
       for (const e of this.guards) if (e.g.visible) dot(e.g.position, '#ff2449', 3)
     } else {
@@ -513,6 +621,14 @@ export class Game {
     if (!p.room) this.elapsed += dt
     if (this.car) this.drive(dt)
     else p.advance(now)
+    if (!p.room && !this.car && hypot(this.impulse.x, this.impulse.z) > 0.05) {
+      const decay = Math.exp(-5 * dt), amount = (1 - decay) / 5
+      const [x, z] = p.plan.move(p.x, p.z, this.impulse.x * amount, this.impulse.z * amount, p.blocked)
+      p.x = x
+      p.z = z
+      this.impulse.x *= decay
+      this.impulse.z *= decay
+    }
     this.jump = Math.max(0, this.jump + this.vy * dt - 8 * dt * dt)
     this.vy -= dt * 16
     if (!this.jump) this.vy = 0
@@ -530,13 +646,21 @@ export class Game {
       cam.position.set(a.x, 3.55 + p.plan.deck(p.x, p.z), a.z)
       cam.rotation.set(-0.26, p.yaw, 0, 'YXZ')
     }
+    if (this.shake > 0.001) {
+      cam.position.x += this.shake * sin(this.clock * 99)
+      cam.position.y += this.shake * cos(this.clock * 75)
+      cam.rotateZ(this.shake * 0.35 * sin(this.clock * 62))
+      this.shake *= Math.exp(-9 * dt)
+    }
     cam.updateMatrixWorld()
     this.scene.visible = !p.room
     if (this.reload && this.clock >= this.reload) {
       this.ammo = 18
       this.reload = 0
     }
-    if (this.shooting) this.fire()
+    this.shots = this.shots.filter((s) => this.clock - s.time < (s.smoke ? 1.4 : s.damage ? 0.75 : 0.32))
+    if (this.trigger || this.shooting) this.fire()
+    this.trigger = false
     const shot = this.nextShot - this.clock > 0.087
     this.gun.g.scale.setScalar(0.73)
     this.gun.g.visible = !this.car
@@ -556,7 +680,7 @@ export class Game {
       if (this.mission !== 2 && this.mission < 4 && dist(p, this.goals[this.mission]) < 5) this.advance()
       this.combat(dt)
     }
-    if (r.ready()) r.render(cam, 0, this.clock, { traffic: true, roads: false, grid: false }, true, true)
+    if (r.ready()) r.render(cam, 0, this.clock, { traffic: true, roads: false, grid: false }, true, true, p.x, p.z)
     const markers: Marker[] = [],
       target = this.mission === 2 ? undefined : this.goals[this.mission]
     let progress = target ? Math.round(dist(p, target)) + ' m' : ''
@@ -566,7 +690,7 @@ export class Game {
         if (m) markers.push(m)
       }
       for (const c of this.cars)
-        if (this.car !== c && dist(c.position, p) < 65) {
+        if (c.visible && this.car !== c && dist(c.position, p) < 65) {
           const m = this.marker(c.position, 2.65, 'car', Math.round(dist(c.position, p)) + ' m')
           if (m) markers.push(m)
         }
@@ -609,6 +733,8 @@ export class Game {
       mission: this.mission,
       damage: this.damage > this.clock,
       hit: this.hit > this.clock,
+      kill: this.kill > this.clock,
+      effects: this.shots.length ? projectShots(this.shots, cam, this.gun.flash.getWorldPosition(new Vector3()), this.clock) : [],
       notice: this.until > this.clock ? this.notice : '',
       reload: !!this.reload,
       prompt: this.interaction(),

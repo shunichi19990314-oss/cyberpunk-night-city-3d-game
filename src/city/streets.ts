@@ -86,7 +86,7 @@ export class StreetPlan {
   }
 
   // Move in short increments, projecting penetration onto the wall normal to slide at oblique angles.
-  move(x: number, z: number, dx: number, dz: number): Vec2 {
+  move(x: number, z: number, dx: number, dz: number, blocked?: (x: number, z: number) => boolean): Vec2 {
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.38))
     for (let i = 0; i < steps; i++) {
       let u = x + dx / steps,
@@ -99,8 +99,11 @@ export class StreetPlan {
       for (let pass = 0; pass < 4; pass++) {
         const hit = this.contact(u, v, 0.48)
         if (!hit) {
-          x = u
-          z = v
+          if (!blocked || !blocked(u, v)) {
+            x = u
+            z = v
+          } else if (u !== x && this.clear(u, z) && !blocked(u, z)) x = u
+          else if (v !== z && this.clear(x, v) && !blocked(x, v)) z = v
           break
         }
         u += hit.face.nx * (hit.depth + 0.001)

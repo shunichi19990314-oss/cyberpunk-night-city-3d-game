@@ -104,6 +104,7 @@ export function weapon() {
   box(g, ice, 0, 0.026, 0.277, 0.101, 0.012, 0.005)
   box(g, steel, 0, 0.116, -0.218, 0.025, 0.04, 0.03)
   const flash = box(g, 0xffe779, 0, 0.03, -0.38, 0.1, 0.1, 0.28)
+  flash.material.color.multiplyScalar(4)
   return { g, flash }
 }
 export function release(root: Object3D) {

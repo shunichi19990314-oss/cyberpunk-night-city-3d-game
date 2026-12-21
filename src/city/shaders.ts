@@ -208,6 +208,11 @@ export const actorVertex = `
       if (part > 0.5 && part < 2.5) p = rotateX(p, sin(phase * .61 + (part < 1.5 ? 0. : 1.9)) * .035, vec3(0., .86, 0.));
     }
 
+    if (extra < 0.) {
+      p = rotateX(p, -extra, vec3(0.));
+      p.y += .17 * sin(-extra);
+      n = rotateX(n, -extra, vec3(0.));
+    }
     p *= scale;
     float cy = cos(aPose.w), sy = sin(aPose.w);
     vec3 wp = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy) + aPose.xyz;

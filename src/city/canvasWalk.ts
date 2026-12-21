@@ -263,6 +263,9 @@ export function canvasWalk(canvas: HTMLCanvasElement, city: City, highways: High
       activeRoom = room
     },
     details,
+    life,
+    walls,
+    roads,
     simple: true,
     software: true,
     ready: () => true,

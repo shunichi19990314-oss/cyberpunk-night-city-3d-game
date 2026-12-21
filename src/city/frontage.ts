@@ -2,6 +2,7 @@ import { Group, Mesh, type ShaderMaterial } from 'three'
 import { Batch, City, CYAN, GOLD, PINK, Plot, RED, WHITE, type Point, type Vec2 } from './geometry'
 import { blockSize, streetAngles, streetGrid, type Footprint, type StreetPlan } from './streets'
 import { landmarkDoors, storefrontKind, venueInfo, type Door } from './interiors'
+import { SurfaceGrid } from './surfaces'
 
 const metal = 0x162339
 const cool = 0x6b9efa
@@ -437,6 +438,7 @@ function drawLot(city: City, lot: Footprint, plan: StreetPlan, doors: Door[]) {
 
 // Only the streets around the walker need detailed storefronts. Keep the overlap between steps.
 export class StreetDetails extends Group {
+  readonly surfaces = new Map<number, SurfaceGrid>()
   private parcels = new Map<number, Mesh>()
   private doorsByTile = new Map<number, Door[]>()
   private kit?: City
@@ -479,6 +481,7 @@ export class StreetDetails extends Group {
           }
         }
         const mesh = new Mesh(kit.walls.geometry(), this.facade)
+        this.surfaces.set(id, new SurfaceGrid(mesh.geometry, true))
         mesh.renderOrder = -1
         this.parcels.set(id, mesh)
         this.doorsByTile.set(id, doors)
@@ -489,6 +492,7 @@ export class StreetDetails extends Group {
         this.remove(mesh)
         mesh.geometry.dispose()
         this.parcels.delete(id)
+        this.surfaces.delete(id)
         this.doorsByTile.delete(id)
       }
   }
@@ -527,6 +531,7 @@ export class StreetDetails extends Group {
   dispose() {
     for (const mesh of this.parcels.values()) mesh.geometry.dispose()
     this.parcels.clear()
+    this.surfaces.clear()
     this.doorsByTile.clear()
     this.clear()
     this.origin = -Infinity

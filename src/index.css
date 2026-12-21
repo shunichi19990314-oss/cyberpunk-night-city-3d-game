@@ -490,6 +490,29 @@ meter::-webkit-meter-optimum-value {
   color: #ff1a49;
   transform: translate(-50%, -50%) rotate(45deg) scale(1.6);
 }
+.hit.kill {
+  color: var(--yellow);
+  text-shadow: 0 0 9px #ff501c;
+  transform: translate(-50%, -50%) rotate(45deg) scale(2.1);
+}
+.shot-effects {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.shot-effects line {
+  filter: drop-shadow(0 0 3px currentColor);
+}
+.shot-effects .blast {
+  filter: drop-shadow(0 0 30px #ff7821);
+}
+.shot-effects text {
+  font-family: var(--mono);
+  font-weight: bold;
+  paint-order: stroke;
+  stroke: #080e22;
+  stroke-width: 3px;
+}
 .notice {
   top: 26%;
   font-size: 16px;
